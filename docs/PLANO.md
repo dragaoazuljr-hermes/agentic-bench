@@ -37,7 +37,7 @@ chrizzn (baseline).
 
 ## Fase 2 — Baseline chrizzn (não iniciado — aguarda OK do dono)
 
-- [ ] gauntlet: 4 tasks do Live Python, ctx 256k
+- [ ] gauntlet: **8 tasks** do Live Python (53 disponíveis; máx. 2 por repo, repos distintos), ctx 256k
 - [ ] DeepSWE: 3 tasks long-horizon (background, horas)
 - [ ] Gravar T_ref/K_ref por task em `results/chrizzn/`
 

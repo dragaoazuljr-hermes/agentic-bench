@@ -22,7 +22,7 @@ para que modelos de contexto menor ainda consigam finalizar tasks longas.
 | Bench | Papel | Tasks | Pontuação do verificador |
 |---|---|---|---|
 | DeepSWE (Apache 2.0, Harbor format) | **long-horizon** ("teste full") | 3 tasks de 113 (escritas do zero → zero contaminação) | 0/1 do verificador programático |
-| gauntlet-bench (MIT) | repo real fresco (PRs ago–out/2026) + grader red-teamed | 3–4 do set Live Python | reward contínuo `0.6·tests + 0.25·rubric + 0.15·similarity` (−1 se cheating/patch não aplica) |
+| gauntlet-bench (MIT) | repo real fresco (PRs ago–out/2026) + grader red-teamed | **8 tasks** do set Live Python (53 disponíveis; máx. 2 por repo) | reward contínuo `0.6·tests + 0.25·rubric + 0.15·similarity` (−1 se cheating/patch não aplica) |
 
 **SWE-bench-Live removido do plano (decisão do dono, 2026-12-19).** Motivos:
 split Python parou em 2025-04 (pré-cutoff pros nossos modelos → risco de
@@ -33,6 +33,11 @@ libs conhecidas do modelo), ProgramBench (runtime de horas), BeyondSWE (PRs
 2014–2024 verificados no GitHub → descartado), ABC-Bench (lançamento jan/2026
 pré-cutoff), SWE-bench Pro (coleta ~2024–25). Nenhum pacote fresco +
 imagem-pequena supera gauntlet+DeepSWE, que ficam como os dois componentes.
+Para compensar a saída do SBL, o conjunto gauntlet sobe de 3–4 para **8
+tasks** (decisão do dono, 2026-12-19): supre as 3 perdidas e amplia a amostra.
+Critério: máx. 2 por repo, repos distintos (boltons, more-itertools, packaging,
+python-slugify, pluggy, tomlkit, cachetools, cattrs), todas com PR mergeado
+ago–nov/2026.
 FrontierCode-AA e Briefcase Elo são privados (AA/Stirrup) — só referência
 published.
 
