@@ -1,0 +1,26 @@
+# Modelos avaliados. ctx_limit é SEMPRE lido do endpoint (/v1/models) em runtime;
+# o valor aqui é só documentação/fallback. O bench avalia cada modelo no contexto
+# que o serving real sustenta (chrizzn 256k, Muse 1M).
+models:
+  chrizzn:
+    base_url: http://127.0.0.1:5000/v1   # no CT 105 (ollama2); ajustar por host de run
+    model: qwen4-35b-a3b
+    api_key: EMPTY
+    ctx_limit: 262144
+    request_params: {}                    # stack vLLM: sem effort
+    role: baseline                        # define T_ref/K_ref por task
+  muse:
+    base_url: http://192.168.0.14:5000/v1
+    model: /models/Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf
+    api_key: EMPTY
+    ctx_limit: 1048576
+    request_params:
+      reasoning_effort: medium            # knob nativo do template (ver truetok-v100)
+
+compaction:
+  reserve: 32000          # janela reservada (pi-style)
+  keep_recent: 32000      # histórico recente mantido intacto após compactar
+
+bench:
+  weights: {iq: 0.50, vel: 0.30, tok: 0.20, cap: 1.5}
+  baseline_model: chrizzn
