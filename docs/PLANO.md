@@ -3,33 +3,40 @@
 Fases com gates. **Nada roda sem OK do dono.** A primeira execução é sempre o
 chrizzn (baseline).
 
-## Fase 0 — Smoke de ambiente
+> **2026-12-19 — SWE-bench-Live removido do plano (decisão do dono).** Split
+> Python pré-cutoff (parou em 2025-04) + imagens de 5–8 GB/task incompatíveis
+> com o disco do guest (12 GB livres). Substituições avaliadas (Terminal-Bench
+> ~6 GB/task, NL2Repo-Pro 10h/task, ProgramBench runtime de horas, BeyondSWE
+> PRs 2014–24 verificados, ABC-Bench jan/2026 pré-cutoff, SWE-bench Pro
+> coleta 2024–25) — nenhuma supera gauntlet+DeepSWE. Ficam os 2 componentes.
+
+## Fase 0 — Smoke de ambiente (quase completa)
 
 - [x] **Docker-first**: tudo roda no container `agentic-bench` (python:3.13-slim +
       pyyaml/pyarrow); a máquina host não precisa de nada instalado para o sweep
 - [x] Unit tests verdes no container (16/16)
 - [x] Smoke ao vivo contra chrizzn (`scripts/smoke_chrizzn.py`): básico ✓ e
       compactação ✓ (5 eventos, run completou) — 2026-12-19
-- [ ] `pip install` das dependências mínimas (pyarrow, pyyaml; uv/pier para DeepSWE) — **agora dentro do container/imagem de run**
-- [ ] Pull de teste: imagem ECR pública do DeepSWE + imagem de task do gauntlet + imagem RepoLaunch do SBL (egress da equipe)
-- [ ] HF parquet do SWE-bench-Live baixável via CDN com redirect (testado 2026-12-19)
-- [ ] `gauntlet-bench` clonado + `pip install -e .` + `gauntlet check-envs` numa task
-- [ ] Pier instalado + `deep-swe` tasks clonadas
+- [x] Egress testado dentro do container: Docker Hub ✓ (pull de imagem de task),
+      ECR público do DeepSWE ✓ (manifest 0,84 GB comprimida), HF CDN ✓
+- [x] `gauntlet-bench` clonado + `pip install -e .` + `gauntlet check-envs` ✓
+      (fingerprints ok em tasks do Live Python, sem Docker)
+- [x] `deep-swe` tasks clonadas (113 tasks, Harbor format)
+- [ ] Pier instalado (`uv tool install git+https://github.com/datacurve-ai/pier`)
+      — dentro do container ou de um runner dedicado
 
 ## Fase 1 — Integração dos harnesses (não iniciada)
 
 - [ ] **Compactação no DeepSWE**: escolher opção (a) swe-agent com history
       processors ou (b) wrapper python sobre a API do mini-swe-agent injetando
-      `CompactionPolicy`. Decidir na fase (b preferida se (a) não plugar no Pier).
+      `CompactionPolicy`. (b preferida se (a) não plugar no Pier.)
 - [ ] **Policy gauntlet**: completar `scripts/run_gauntlet_policy.py` — integrar
       com `SWEEnv` (reset/step/grade) e gravar reward contínuo no `iq` do episode.
-- [ ] **SBL runner**: completar `scripts/run_sbl.py` — subir container da task,
-      rodar ReActAgent, gravar patch, evaluar com `python -m evaluation.evaluation`.
-- [ ] `score.py` alimentado pelos 3 formats de results.jsonl (validado por unit tests).
+- [ ] `score.py` alimentado pelos 2 formats de results.jsonl (gauntlet reward
+      contínuo + DeepSWE binário) — validado por unit tests.
 
 ## Fase 2 — Baseline chrizzn (não iniciado — aguarda OK do dono)
 
-- [ ] SBL: 3 tasks pós-cutoff (cutoff 2026-03-01), ctx 256k
 - [ ] gauntlet: 4 tasks do Live Python, ctx 256k
 - [ ] DeepSWE: 3 tasks long-horizon (background, horas)
 - [ ] Gravar T_ref/K_ref por task em `results/chrizzn/`

@@ -80,7 +80,7 @@ class TestTelemetry(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
             log = EpisodeLog(Path(d) / "ep.jsonl")
-            ep = Episode(bench="sbl", model="muse", task_id="t1", solved=True,
+            ep = Episode(bench="gauntlet", model="muse", task_id="t1", solved=True,
                          finish="resolved", wall_s=12.5, turns=4,
                          tokens_prompt=100, tokens_completion=50, compactions=1)
             log.add(ep)

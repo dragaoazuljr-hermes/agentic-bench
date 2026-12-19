@@ -15,7 +15,10 @@ score_task = 0.50·IQ + 0.30·VEL + 0.20·TOK
 |---|---|---|
 | [DeepSWE](https://github.com/datacurve-ai/deep-swe) | long-horizon (tasks originais, zero contaminação) | Apache 2.0, Harbor format |
 | [gauntlet-bench](https://github.com/abhishekcpp007/gauntlet-bench) | repo real fresco + grader red-teamed | MIT |
-| SWE-bench-Live (Microsoft) | repo real, protocolo clássico pós-cutoff | público no HF |
+
+> SWE-bench-Live foi removido em 2026-12-19 (split Python pré-cutoff + imagens
+> de 5–8 GB/task incompatíveis com o disco); a análise das substituições está
+> em `docs/DESIGN.md`.
 
 ## Estrutura
 
@@ -26,9 +29,9 @@ agenticbench/
   telemetry.py    # Episode + episodes.jsonl
   score.py        # 3 pilares, normalização contra baseline, gate de falha, report.md
 scripts/
-  run_sbl.py             # seleção pós-cutoff + orquestração SWE-bench-Live
   run_gauntlet_policy.py # policy OpenAI-compatible para o gauntlet
   run_deepsw.sh          # wrapper DeepSWE/Pier
+  smoke_chrizzn.py       # smoke ao vivo (básico + compactação) contra chrizzn
 config/models.yaml       # endpoints + ctx (lido do endpoint em runtime) + pesos
 docs/DESIGN.md           # design completo
 docs/PLANO.md            # fases com gates (nada roda sem OK do dono)

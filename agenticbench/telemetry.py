@@ -11,7 +11,7 @@ from typing import Optional
 
 @dataclass
 class Episode:
-    bench: str  # deepswe | gauntlet | sbl
+    bench: str  # deepswe | gauntlet
     model: str
     task_id: str
     solved: Optional[bool] = None  # None = não avaliado (timeout/erro de infra)
