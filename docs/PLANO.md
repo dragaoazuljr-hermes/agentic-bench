@@ -3,14 +3,18 @@
 Fases com gates. **Nada roda sem OK do dono.** A primeira execução é sempre o
 chrizzn (baseline).
 
-## Fase 0 — Smoke de ambiente (não iniciado)
+## Fase 0 — Smoke de ambiente
 
-- [ ] `pip install` das dependências mínimas (pyarrow, pyyaml; uv/pier para DeepSWE)
+- [x] **Docker-first**: tudo roda no container `agentic-bench` (python:3.13-slim +
+      pyyaml/pyarrow); a máquina host não precisa de nada instalado para o sweep
+- [x] Unit tests verdes no container (16/16)
+- [x] Smoke ao vivo contra chrizzn (`scripts/smoke_chrizzn.py`): básico ✓ e
+      compactação ✓ (5 eventos, run completou) — 2026-12-19
+- [ ] `pip install` das dependências mínimas (pyarrow, pyyaml; uv/pier para DeepSWE) — **agora dentro do container/imagem de run**
 - [ ] Pull de teste: imagem ECR pública do DeepSWE + imagem de task do gauntlet + imagem RepoLaunch do SBL (egress da equipe)
 - [ ] HF parquet do SWE-bench-Live baixável via CDN com redirect (testado 2026-12-19)
 - [ ] `gauntlet-bench` clonado + `pip install -e .` + `gauntlet check-envs` numa task
 - [ ] Pier instalado + `deep-swe` tasks clonadas
-- [ ] Unit tests do repo verdes: `make test`
 
 ## Fase 1 — Integração dos harnesses (não iniciada)
 

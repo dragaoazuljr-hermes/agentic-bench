@@ -61,10 +61,11 @@ class ReActAgent:
         ]
         t0 = time.time()
         tp = tc = 0
+        last_prompt_tokens = 0
         for step in range(1, self.max_steps + 1):
-            # compactação antes de cada chamada (usa prompt_tokens da resposta anterior)
-            last_prompt_tokens = tp
-            if self.compaction.needs_compaction(last_prompt_tokens):
+            # compactação antes de cada chamada: usa o prompt_tokens da resposta
+            # ANTERIOR como proxy do tamanho do próximo prompt (contexto atual)
+            if step > 1 and self.compaction.needs_compaction(last_prompt_tokens):
                 messages = self.compaction.compact(messages, last_prompt_tokens, step)
 
             try:
@@ -74,6 +75,7 @@ class ReActAgent:
                                  len(self.compaction.events), repr(e))
             tp += usage.get("prompt_tokens", 0)
             tc += usage.get("completion_tokens", 0)
+            last_prompt_tokens = usage.get("prompt_tokens", 0)
 
             cmd = _extract_bash(content)
             if cmd is None:

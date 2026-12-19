@@ -42,12 +42,17 @@ baseline (ver `docs/PLANO.md`). Detalhe completo em
 [`docs/DESIGN.md`](docs/DESIGN.md) e na página do KB
 (`dot-config/kb/scopes/personal/projects/agentic-bench.md`).
 
-## Uso (quando implementado)
+## Uso — tudo via Docker (nada instalado na máquina host)
 
 ```bash
-make test                                  # unit tests
-python3 scripts/run_sbl.py --model chrizzn --n 3
-python3 scripts/run_gauntlet_policy.py --tasks .../tasks.jsonl --model muse --n 4
-./scripts/run_deepsw.sh chrizzn 3
-python3 -m agenticbench.score results/     # relatório agregado
+docker build -t agentic-bench .                       # ou: make docker-build
+make docker-test                                      # unit tests no container
+make docker-smoke                                     # smoke ao vivo contra chrizzn
+# ou direto:
+docker run --rm --network host -v $PWD/results:/work/results agentic-bench \
+    python3 scripts/smoke_chrizzn.py --base-url http://192.168.0.100:5000/v1
 ```
+
+O container tem acesso ao endpoint do modelo via `--network host`; o sweep inteiro
+roda dentro dele. Status do smoke 2026-12-19 contra chrizzn: básico ✓ (2 turnos,
+0 compactações) e compactação ✓ (5 eventos de truncamento, run completou).

@@ -57,8 +57,8 @@ class TestAgent(unittest.TestCase):
     def test_compaction_triggers_mid_run(self):
         # ctx minúsculo: 1000 - reserve 32k? usar reserve pequeno via política custom
         pol = CompactionPolicy(ctx_limit=2000, reserve=500)
-        replies = [("```bash\nls\n```", {"prompt_tokens": 600, "completion_tokens": 10})] * 3 + \
-                  [("FINAL", {"prompt_tokens": 600, "completion_tokens": 5})]
+        replies = [("```bash\nls\n```", {"prompt_tokens": 1600, "completion_tokens": 10})] * 3 + \
+                  [("FINAL", {"prompt_tokens": 1600, "completion_tokens": 5})]
         chat = FakeChat(replies)
         agent = ReActAgent(chat, echo_executor, pol, max_steps=10, model="x")
         res = agent.run("task")
