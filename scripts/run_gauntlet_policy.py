@@ -29,6 +29,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from agenticbench.compact import CompactionPolicy  # noqa: E402
+from agenticbench.react import chat_tools_fn, react_loop, BASH_TOOL  # noqa: E402
 
 GAUNTLET_SRC = Path(os.environ.get("GAUNTLET_SRC", "/work/.cache/gauntlet-bench/src"))
 if str(GAUNTLET_SRC) not in sys.path:
@@ -52,53 +53,13 @@ SYSTEM = (
     "a two or three sentence summary; that submits your work. Never submit before editing code."
 )
 
-TOOLS = [{
-    "type": "function",
-    "function": {
-        "name": "bash",
-        "description": ("Run a single bash command in the repository checkout. Use it for "
-                        "investigation (ls/grep/cat/git), editing (heredoc/patch/sed/python) and "
-                        "tests (pytest)."),
-        "parameters": {
-            "type": "object",
-            "properties": {"command": {"type": "string", "description": "the command to run"}},
-            "required": ["command"],
-        },
-    },
-}]
-
-NUDGE = ("Use the bash tool to run the next command. When the task is complete, call no tool "
-         "and write a short summary instead.")
+TOOLS = [BASH_TOOL]
 
 # instâncias criadas pela factory, na ordem de execução (workers=1 => results.jsonl
 # segue a mesma ordem) — usado para gravar nº de compactações no episodes.jsonl
 _INSTANCES: list = []
 
 _PolicyBase = gp.Policy if gp is not None else object
-
-
-def _chat_tools(base_url: str, api_key: str = "EMPTY", timeout: int = 900):
-    """Chat fn sobre urllib com tool-calling: retorna (message_dict, usage)."""
-
-    def chat(messages, tools=None, **params):
-        body = {"model": "", "messages": messages, "temperature": 0}
-        if tools:
-            body["tools"] = tools
-            body["tool_choice"] = "auto"
-        body.update(params)
-        req = urllib.request.Request(
-            base_url.rstrip("/") + "/chat/completions",
-            data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-        )
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            d = json.load(r)
-        msg = d["choices"][0]["message"]
-        usage = d.get("usage", {})
-        return msg, {"prompt_tokens": usage.get("prompt_tokens", 0),
-                     "completion_tokens": usage.get("completion_tokens", 0)}
-
-    return chat
 
 
 class OpenAIChatPolicy(_PolicyBase):
@@ -114,7 +75,7 @@ class OpenAIChatPolicy(_PolicyBase):
         self.model = model
         self.ctx_limit = ctx_limit
         self.extra_params = extra_params or {}
-        self.chat = _chat_tools(base_url, api_key, timeout)
+        self.chat = chat_tools_fn(base_url, api_key, timeout)
         self.tokens_prompt = 0
         self.tokens_completion = 0
 
@@ -136,64 +97,21 @@ class OpenAIChatPolicy(_PolicyBase):
     def run(self, env) -> None:
         obs, _info = env.reset()
         self._log("user", obs)
-        messages = [
-            {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": obs},
-        ]
-        last_prompt_tokens = 0
-        max_steps = env.max_steps
-        no_tool_streak = 0
-        debug = bool(os.environ.get("GA_DEBUG"))
-        for step in range(1, max_steps + 1):
-            if step > 1 and self.compaction.needs_compaction(last_prompt_tokens):
-                messages = self.compaction.compact(messages, last_prompt_tokens, step)
-            try:
-                msg, usage = self.chat(messages, tools=TOOLS, model=self.model,
-                                       **self.extra_params)
-            except Exception as e:
-                self._log("assistant", f"[transport error: {e!r}]")
-                env.step({"type": "submit"})
-                return
-            self.tokens_prompt += usage.get("prompt_tokens", 0)
-            self.tokens_completion += usage.get("completion_tokens", 0)
-            self.usage = {"input_tokens": self.tokens_prompt,
-                          "output_tokens": self.tokens_completion}
-            last_prompt_tokens = usage.get("prompt_tokens", 0)
-            if debug:
-                print(f"[ga-debug step {step}] tool_calls="
-                      f"{[tc['function']['name'] for tc in msg.get('tool_calls') or []]} "
-                      f"content={str(msg.get('content'))[:120]!r}", flush=True)
 
-            tool_calls = msg.get("tool_calls") or []
-            if not tool_calls:
-                content = msg.get("content") or ""
-                # sem tool: FINAL explícito ou nudge já usado => submit; senão nudge
-                if "FINAL" in content or no_tool_streak >= 1:
-                    self._log("assistant", content)
-                    env.step({"type": "submit"})
-                    return
-                no_tool_streak += 1
-                messages += [
-                    {"role": "assistant", "content": content or None},
-                    {"role": "user", "content": NUDGE},
-                ]
-                continue
-            no_tool_streak = 0
+        def executor(cmd: str) -> tuple[str, bool]:
+            o, _r, term, trunc, _i = env.step({"type": "bash", "command": cmd})
+            return o, term or trunc
 
-            messages.append(msg)  # assistant com tool_calls preservado
-            self._log("assistant", [tc["function"] for tc in tool_calls])
-            for tc in tool_calls:
-                try:
-                    args = json.loads(tc["function"].get("arguments") or "{}")
-                except json.JSONDecodeError:
-                    args = {}
-                action = {"type": "bash", "command": args.get("command", "")}
-                obs, _r, terminated, truncated, _info = env.step(action)
-                self._log("tool", obs)
-                messages.append({"role": "tool", "tool_call_id": tc["id"], "content": obs})
-                if terminated or truncated:
-                    return
-        env.step({"type": "submit"})  # limite de steps (env já submete sozinho)
+        res = react_loop(self.chat, self.model, SYSTEM, obs, executor, self.compaction,
+                         max_steps=env.max_steps, extra_params=self.extra_params,
+                         debug=bool(os.environ.get("GA_DEBUG")))
+        for m in res["messages"]:
+            if m.get("role") != "system":
+                self._log(m["role"], m.get("content"))
+        self.tokens_prompt += res["tokens_prompt"]
+        self.tokens_completion += res["tokens_completion"]
+        self.usage = {"input_tokens": self.tokens_prompt,
+                      "output_tokens": self.tokens_completion}
 
 
 def _factory(base_url: str, model: str, ctx_limit: int, extra_params: dict | None,

@@ -1,0 +1,6 @@
+# Tasks pinadas do DeepSWE (2026-12-19) — 3 tasks, linguagens distintas.
+# Dataset: .cache/deep-swe/tasks/ (117 tasks; primeira por linguagem em ordem alfabética)
+tasks:
+  - abs-module-cache-flags              # go
+  - adaptix-name-mapping-aliases        # python
+  - arktype-json-schema-refs-dependencies  # typescript
