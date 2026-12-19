@@ -138,13 +138,16 @@ def run_task(client, task: dict, model: str, base_url: str, extra_params: dict,
             print(f"[{task_id}] agente: finish={finish} steps={res['steps']} "
                   f"tokens={wall_tokens_p + wall_tokens_c} compactações={compactions}", flush=True)
 
-        # collect: commit + diff base..HEAD => model.patch
+        # collect: commit + diff base..HEAD => model.patch (SEM truncar — patch completo)
         _exec(agent_c, "git config --global user.email agent@bench && "
                        "git config --global user.name agent && "
                        "git add -A && git commit -qm 'agent work' || true")
-        code, patch = _exec(agent_c, f"git diff --binary {task['base_commit']} HEAD", timeout=120)
-        if code != 0:
-            return {"task_id": task_id, "error": f"collect: {patch}", "solved": False, "iq": 0.0,
+        code, diff_out = agent_c.exec_run(
+            ["bash", "-lc", f"git diff --binary {task['base_commit']} HEAD"],
+            workdir="/app", demux=False)
+        patch = diff_out.decode("utf-8", "replace") if isinstance(diff_out, bytes) else str(diff_out)
+        if int(code) != 0:
+            return {"task_id": task_id, "error": f"collect: {patch[:500]}", "solved": False, "iq": 0.0,
                     "wall_s": 0.0, "tokens_total": 0, "compactions": compactions, "finish": "error"}
         (patches_dir / f"{task_id}.patch").write_text(patch)
         (verifier_dir / "artifacts").mkdir(parents=True, exist_ok=True)
