@@ -153,10 +153,23 @@ def run_task(client, task: dict, model: str, base_url: str, extra_params: dict,
         (verifier_dir / "artifacts").mkdir(parents=True, exist_ok=True)
         (verifier_dir / "artifacts" / "model.patch").write_text(patch)
 
-        # verificador separado (build via SDK — não há docker CLI no container)
+        # verificador separado: imagem da task + testes + model.patch embutido na imagem
+        # (sem bind mount: o daemon resolveria caminho do host, não do container bench)
+        import io as _io
+        import shutil as _shutil
+        import tempfile as _tempfile
+        from pathlib import Path as _Path2
         vtag = f"ab-deepsw-verifier-{task_id}"
-        client.images.build(path=str(task_dir / "tests"), dockerfile="Dockerfile",
-                            tag=vtag, rm=True)
+        with _tempfile.TemporaryDirectory() as td:
+            tdp = _Path2(td)
+            for _f in ("test.sh", "test.patch", "grader.py", "config.json"):
+                _shutil.copy2(task_dir / "tests" / _f, tdp / _f)
+            (tdp / "artifacts").mkdir()
+            (tdp / "artifacts" / "model.patch").write_text(patch)
+            _dockerfile = (task_dir / "tests" / "Dockerfile").read_text()
+            _dockerfile += "\nCOPY artifacts/model.patch /logs/artifacts/model.patch\n"
+            client.images.build(path=td, fileobj=_io.BytesIO(_dockerfile.encode()),
+                                tag=vtag, rm=True)
         vrun = client.containers.run(vtag, ["bash", "/tests/test.sh"], detach=True,
                                      network_mode="none")
         try:
