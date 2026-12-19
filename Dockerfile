@@ -18,5 +18,9 @@ COPY tests/ tests/
 COPY Makefile ./
 
 RUN pip install --no-cache-dir -e . 2>/dev/null || pip install --no-cache-dir pyyaml pyarrow
+# gauntlet pinado no commit do clone em .cache (mesmo schema dos datasets);
+# puxa docker/httpx/pydantic/tree-sitter. O socket do daemon rootless do guest
+# é montado em runtime (alvo docker-gauntlet do Makefile).
+RUN pip install --no-cache-dir "git+https://github.com/abhishekcpp007/gauntlet-bench@dc2abd00442c712a0e60c0948fa933cdc1ed2479"
 
 CMD ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"]

@@ -1,0 +1,12 @@
+# Tasks pinadas do gauntlet Live Python (2026-12-19) — 8 tasks, 1 por repo,
+# repos distintos (compensa a saída do SWE-bench-Live). PRs mergeados ago–nov/2026.
+# Dataset: .cache/gauntlet-bench/datasets/gauntlet-live-2026-11/tasks.jsonl
+tasks:
+  - mahmoud__boltons-434
+  - more-itertools__more-itertools-1260
+  - pypa__packaging-1372
+  - un33k__python-slugify-193
+  - pytest-dev__pluggy-752
+  - python-poetry__tomlkit-660
+  - tkem__cachetools-424
+  - python-attrs__cattrs-776
