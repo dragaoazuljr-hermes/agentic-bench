@@ -154,16 +154,31 @@ def run_task(client, task: dict, model: str, base_url: str, extra_params: dict,
         vtag = f"ab-deepsw-verifier-{task_id}"
         client.images.build(path=str(task_dir / "tests"), dockerfile="Dockerfile",
                             tag=vtag, rm=True)
-        vrun = client.containers.run(
-            vtag, ["bash", "/tests/test.sh"], detach=True, network_mode="none",
-            volumes={str(verifier_dir): {"bind": "/logs", "mode": "rw"}})
+        vrun = client.containers.run(vtag, ["bash", "/tests/test.sh"], detach=True,
+                                     network_mode="none")
         try:
             status = vrun.wait(timeout=1800)
         except Exception:
             vrun.kill()
             status = {"StatusCode": -1}
-        reward_file = verifier_dir / "verifier" / "reward.json"
-        reward_txt = verifier_dir / "verifier" / "reward.txt"
+        # busca /logs/verifier via API (bind mount apontaria p/ caminho do guest, não do container)
+        import io
+        import tarfile
+        from pathlib import Path as _P
+        log_dir = verifier_dir / "verifier"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            bits, _stat = vrun.get_archive("/logs/verifier")
+            with tarfile.open(fileobj=io.BytesIO(b"".join(bits))) as tf:
+                for member in tf.getmembers():
+                    if member.isfile():
+                        src = tf.extractfile(member)
+                        if src:
+                            (log_dir / _P(member.name).name).write_bytes(src.read())
+        except Exception as e:
+            print(f"[{task_id}] falha ao buscar logs do verifier: {e}", flush=True)
+        reward_file = log_dir / "reward.json"
+        reward_txt = log_dir / "reward.txt"
         reward = None
         if reward_file.exists():
             d = json.loads(reward_file.read_text())
