@@ -116,13 +116,30 @@ def run_task(client, task: dict, model: str, base_url: str, extra_params: dict,
             instruction = (task_dir / "instruction.md").read_text()
             system = (SYSTEM_DEFAULT + "\n\nThe repository is at /app. "
                       "You have no network access. Commit is NOT needed — the harness commits for you.")
+            chat = chat_tools_fn(base_url, timeout=900)
+
+            # issue #3: sumarização via o próprio modelo (pi-style), mesmo padrão de
+            # OpenAIChatPolicy.summarizer em run_gauntlet_policy.py. Os tokens de
+            # prompt/completion da sumarização contam para os tokens do episódio;
+            # o usage também segue no tuple para o CompactionEvent.summary_tokens.
+            # Falha do chat => compact() cai no truncamento determinístico.
+            sum_tokens_p = 0
+            sum_tokens_c = 0
+
+            def summarizer(text: str):
+                nonlocal sum_tokens_p, sum_tokens_c
+                msg, usage = chat([{"role": "user", "content": text}],
+                                  model=model, **(extra_params or {}))
+                sum_tokens_p += usage.get("prompt_tokens", 0)
+                sum_tokens_c += usage.get("completion_tokens", 0)
+                return (msg.get("content") or ""), usage
+
             compaction = CompactionPolicy(
                 ctx_limit,
                 reserve=comp_cfg.get("reserve", 32_000),
                 keep_recent=comp_cfg.get("keep_recent", 32_000),
-                summarizer=None,  # sumarização opcional; truncamento determinístico sempre ok
+                summarizer=summarizer,
             )
-            chat = chat_tools_fn(base_url, timeout=900)
 
             def executor(cmd: str) -> tuple[str, bool]:
                 code, out = _exec(agent_c, cmd, timeout=600)
@@ -131,8 +148,8 @@ def run_task(client, task: dict, model: str, base_url: str, extra_params: dict,
             res = react_loop(chat, model, system, instruction, executor, compaction,
                              max_steps=200, extra_params=extra_params,
                              deadline_s=agent_timeout)
-            wall_tokens_p = res["tokens_prompt"]
-            wall_tokens_c = res["tokens_completion"]
+            wall_tokens_p = res["tokens_prompt"] + sum_tokens_p
+            wall_tokens_c = res["tokens_completion"] + sum_tokens_c
             compactions = len(res["compaction_events"])
             finish = res["finish"]
             print(f"[{task_id}] agente: finish={finish} steps={res['steps']} "

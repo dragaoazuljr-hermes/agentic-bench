@@ -5,14 +5,24 @@ final. Quando o prompt excede ``ctx_limit - reserve``, o histórico antigo é
 sumarizado pelo próprio modelo (``summarizer``) e substituído por um único turno;
 fallback determinístico: remoção das mensagens não-system mais antigas.
 
-Cada compactação vira um :class:`CompactionEvent` na telemetria do run.
+Semântica pi-style (issue #3): a mensagem system inicial é o checkpoint único;
+o resumo substitui o histórico antigo e mensagens system dentro do intervalo
+retido são descartadas em favor do checkpoint (nunca duplicadas).
+
+O ``summarizer`` é ``Callable[[str], str]`` ou ``Callable[[str], tuple[str, dict]]``
+— na forma tuple, o dict de usage (``prompt_tokens``/``completion_tokens``) é
+registrado em :attr:`CompactionEvent.summary_tokens` (tokens gastos na
+sumarização). Cada compactação vira um :class:`CompactionEvent` na telemetria.
 """
 
 from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Optional
+from typing import Callable, Optional, Union
+
+# Contratos aceitos para ``summarizer``: texto puro (legado) ou (texto, usage).
+SummarizerResult = Union[str, tuple[str, dict]]
 
 DEFAULT_RESERVE = 32_000
 DEFAULT_KEEP_RECENT = 32_000
@@ -33,6 +43,9 @@ class CompactionEvent:
     prompt_tokens_after: int
     mode: str  # "summary" | "truncation"
     ts: float = field(default_factory=time.time)
+    # Tokens gastos na chamada de sumarização (prompt+completion), quando o
+    # summarizer reporta usage; None se não houve tentativa com usage reportado.
+    summary_tokens: Optional[int] = None
 
     def to_dict(self) -> dict:
         return {
@@ -41,6 +54,7 @@ class CompactionEvent:
             "prompt_tokens_after": self.prompt_tokens_after,
             "mode": self.mode,
             "ts": self.ts,
+            "summary_tokens": self.summary_tokens,
         }
 
 
@@ -59,7 +73,7 @@ class CompactionPolicy:
         ctx_limit: int,
         reserve: int = DEFAULT_RESERVE,
         keep_recent: int = DEFAULT_KEEP_RECENT,
-        summarizer: Optional[Callable[[str], str]] = None,
+        summarizer: Optional[Callable[[str], SummarizerResult]] = None,
     ) -> None:
         if reserve <= 0:
             raise ValueError("reserve must be > 0")
@@ -83,11 +97,19 @@ class CompactionPolicy:
         return estimate_tokens(str(content)) + 4  # overhead por mensagem
 
     def compact(self, messages: list[dict], prompt_tokens: int, step: int) -> list[dict]:
-        """Retorna nova lista de mensagens cabendo em ctx_limit - reserve."""
+        """Retorna nova lista de mensagens cabendo em ctx_limit - reserve.
+
+        O checkpoint system (mensagens[0], quando system) é preservado uma única
+        vez; mensagens system dentro do intervalo retido são descartadas em favor
+        do checkpoint (pi-style), para não duplicar prompt de sistema no contexto.
+        """
         system: Optional[dict] = None
         body = messages
         if messages and messages[0].get("role") == "system":
             system, body = messages[0], messages[1:]
+
+        # tokens gastos na sumarização, quando o summarizer reporta usage
+        summary_tokens: Optional[int] = None
 
         # 1) tenta sumarização do histórico antigo
         if self.summarizer is not None and body:
@@ -95,29 +117,41 @@ class CompactionPolicy:
             old, recent = body[:split], body[split:]
             if old:
                 try:
-                    summary = self.summarizer(SUMMARY_PROMPT + _render(old))
+                    result = self.summarizer(SUMMARY_PROMPT + _render(old))
+                    usage = None
+                    if isinstance(result, tuple) and len(result) == 2:
+                        summary, usage = result
+                    else:
+                        summary = result
+                    if isinstance(usage, dict):
+                        summary_tokens = (int(usage.get("prompt_tokens") or 0)
+                                          + int(usage.get("completion_tokens") or 0))
+                    # intervalo retido sem system: o checkpoint já o cobre
+                    recent = [m for m in recent if m.get("role") != "system"]
                     if summary and summary.strip():
-                        compacted = [
-                            system,
-                            {"role": "system", "content": "[Resumo do contexto anterior]\n" + summary.strip()},
-                            *recent,
-                        ]
+                        compacted = ([system] if system else []) + [
+                            {"role": "system",
+                             "content": "[Resumo do contexto anterior]\n" + summary.strip()},
+                        ] + recent
                         after = sum(self._message_tokens(m) for m in compacted)
                         if after <= self.trigger_threshold:
                             self.events.append(
-                                CompactionEvent(step, prompt_tokens, after, "summary")
+                                CompactionEvent(step, prompt_tokens, after, "summary",
+                                                summary_tokens=summary_tokens)
                             )
                             return compacted
                 except Exception:
                     pass  # fallback abaixo
 
         # 2) fallback determinístico: remove mensagens não-system mais antigas
-        out = list(body)
+        #    (system no corpo também sai: ficaria duplicado com o checkpoint)
+        out = [m for m in body if m.get("role") != "system"]
         while out and sum(self._message_tokens(m) for m in ([system] if system else []) + out) > self.trigger_threshold:
             out.pop(0)
         compacted = ([system] if system else []) + out
         after = sum(self._message_tokens(m) for m in compacted)
-        self.events.append(CompactionEvent(step, prompt_tokens, after, "truncation"))
+        self.events.append(CompactionEvent(step, prompt_tokens, after, "truncation",
+                                           summary_tokens=summary_tokens))
         return compacted
 
     def _recent_split(self, body: list[dict]) -> int:
