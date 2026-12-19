@@ -39,8 +39,6 @@ class TestScore(unittest.TestCase):
              "wall_s": 100, "tokens_total": 2000},
             {"bench": "gauntlet", "task_id": "t1", "model": "muse", "solved": True,
              "wall_s": 50, "tokens_total": 1000},
-            {"bench": "gauntlet", "task_id": "t2", "model": "chrizzn", "solved": False,
-             "wall_s": 80, "tokens_total": 1500},
             {"bench": "gauntlet", "task_id": "t2", "model": "muse", "solved": True,
              "wall_s": 40, "tokens_total": 900},
         ]
@@ -50,16 +48,36 @@ class TestScore(unittest.TestCase):
         self.assertEqual(muse_t1["vel"], 1.5)
         self.assertEqual(muse_t1["tok"], 1.5)
         muse_t2 = by_id[("gauntlet", "t2", "muse")]
-        # t2 chrizzn não resolveu → sem ref → VEL/TOK 0 (gate da ausência de baseline)
+        # t2 o baseline não rodou → refs ausentes → VEL/TOK 0 (comportamento existente)
         self.assertEqual(muse_t2["vel"], 0.0)
         self.assertEqual(muse_t2["tok"], 0.0)
         self.assertAlmostEqual(rep["overall"],
                                (muse_t1["score"] + muse_t2["score"]
-                                + by_id[("gauntlet", "t1", "chrizzn")]["score"]
-                                + by_id[("gauntlet", "t2", "chrizzn")]["score"]) / 4, places=3)
+                                + by_id[("gauntlet", "t1", "chrizzn")]["score"]) / 3, places=3)
         md = render_markdown(rep)
         self.assertIn("agentic-bench", md)
         self.assertIn("chrizzn", md)
+
+    def test_baseline_unsolved_run_still_defines_refs(self):
+        # Regression (GitHub issue #2): o baseline define T_ref/K_ref por (bench, task_id)
+        # mesmo quando não resolveu; o gate de falha (VEL=TOK=0) só vale para o episódio
+        # do próprio modelo, não deve zerar VEL/TOK do challenger.
+        results = [
+            {"bench": "gauntlet", "task_id": "t1", "model": "chrizzn", "solved": False,
+             "wall_s": 100, "tokens_total": 1000},
+            {"bench": "gauntlet", "task_id": "t1", "model": "muse", "solved": True,
+             "wall_s": 100, "tokens_total": 1000},
+        ]
+        rep = score_run(results)
+        by_id = {(s["bench"], s["task_id"], s["model"]): s for s in rep["tasks"]}
+        muse = by_id[("gauntlet", "t1", "muse")]
+        self.assertEqual(muse["vel"], 1.0)  # T_ref/T_real = 100/100 (antes do fix: 0)
+        self.assertEqual(muse["tok"], 1.0)  # K_ref/K_real = 1000/1000
+        self.assertAlmostEqual(muse["score"], 0.5 + 0.3 * 1.0 + 0.2 * 1.0, places=3)
+        # o episódio não resolvido do próprio baseline mantém o gate de falha por episódio
+        base = by_id[("gauntlet", "t1", "chrizzn")]
+        self.assertEqual((base["iq"], base["vel"], base["tok"], base["score"]),
+                         (0.0, 0.0, 0.0, 0.0))
 
 
 if __name__ == "__main__":

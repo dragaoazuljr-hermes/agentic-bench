@@ -55,9 +55,12 @@ SYSTEM = (
 
 TOOLS = [BASH_TOOL]
 
-# instâncias criadas pela factory, na ordem de execução (workers=1 => results.jsonl
-# segue a mesma ordem) — usado para gravar nº de compactações no episodes.jsonl
-_INSTANCES: list = []
+# instâncias openai-chat registradas em run() sob a identidade estável do episódio
+# (episode_id do harness: <instance_id>__<policy-slug>__<attempt>, extraído do
+# trajectory_path). Issue #4: o mapeamento posicional em results.jsonl quebrava
+# com --attempts>1 (várias rows por task) e specs mistas (oracle/noop/cheater não
+# passam pela factory, deslocando todos os índices).
+_INSTANCES: dict = {}
 
 _PolicyBase = gp.Policy if gp is not None else object
 
@@ -78,6 +81,7 @@ class OpenAIChatPolicy(_PolicyBase):
         self.chat = chat_tools_fn(base_url, api_key, timeout)
         self.tokens_prompt = 0
         self.tokens_completion = 0
+        self.episode_key: str | None = None  # gravada em run() — ver _register_episode
 
         def summarizer(text: str) -> str:
             msg, usage = self.chat(
@@ -94,7 +98,39 @@ class OpenAIChatPolicy(_PolicyBase):
         return {"model": self.model, "base_url": self.base_url,
                 "ctx_limit": self.ctx_limit, "extra_params": self.extra_params}
 
+    def _register_episode(self, env) -> str:
+        """Registra este episódio em _INSTANCES sob identidade estável (issue #4).
+
+        A chave é o episode_id do harness: o runner nomeia a trajectory de cada
+        episódio `<instance_id>__<policy-slug>__<attempt>`, exatamente a chave da
+        row correspondente em results.jsonl. Sem trajectory_path, cai em
+        instance_id — insuficiente para distinguir --attempts>1, então colisão de
+        chave falha alto em vez de sobrescrever em silêncio.
+        """
+        traj = getattr(env, "trajectory_path", None)
+        key = Path(str(traj)).stem if traj is not None else ""
+        if not key:
+            task = getattr(env, "task", None)
+            iid = getattr(task, "instance_id", None)
+            key = str(iid) if iid else ""
+        if not key:
+            raise SystemExit(
+                f"env sem identidade de episódio (sem trajectory_path nem task.instance_id): "
+                f"{type(env).__name__} — impossível casar compactações depois"
+            )
+        other = _INSTANCES.get(key)
+        if other is not None and other is not self:
+            raise SystemExit(
+                f"dois episódios openai-chat caíram na mesma chave {key!r} — sem "
+                "trajectory_path o instance_id não distingue --attempts>1; "
+                "recusando mapeamento ambíguo"
+            )
+        self.episode_key = key
+        _INSTANCES[key] = self
+        return key
+
     def run(self, env) -> None:
+        self._register_episode(env)
         obs, _info = env.reset()
         self._log("user", obs)
 
@@ -117,10 +153,10 @@ class OpenAIChatPolicy(_PolicyBase):
 def _factory(base_url: str, model: str, ctx_limit: int, extra_params: dict | None,
              reserve: int = 32_000, keep_recent: int = 32_000):
     def make() -> OpenAIChatPolicy:
-        p = OpenAIChatPolicy(base_url, model, ctx_limit=ctx_limit, extra_params=extra_params,
-                             reserve=reserve, keep_recent=keep_recent)
-        _INSTANCES.append(p)
-        return p
+        # A identidade do episódio (episode_id) só existe em run(), quando o env do
+        # harness chega; o registro em _INSTANCES acontece lá, não aqui.
+        return OpenAIChatPolicy(base_url, model, ctx_limit=ctx_limit, extra_params=extra_params,
+                                reserve=reserve, keep_recent=keep_recent)
     return make
 
 
@@ -162,16 +198,44 @@ def _read_tasks(tasks_jsonl: Path, pinned: list[str]) -> list:
     return [by_id[i] for i in pinned]
 
 
+def _compactions(row: dict) -> int:
+    """Compactações da row, casadas pela identidade estável (episode_id), não por posição.
+
+    Só openai-chat compacta: rows de outras policies (oracle/noop/cheater/claude)
+    não passam pela factory, logo 0 é o valor correto — não é falha silenciosa.
+    Row de openai-chat sem instância registrada só passa se o episódio já morreu
+    (`error` na row — o env nem construiu, run() nunca chegou a rodar); caso
+    contrário falha alto em vez de gravar compactions=0.
+    """
+    if row.get("policy") != OpenAIChatPolicy.name:
+        return 0
+    eid = row.get("episode_id")
+    inst = _INSTANCES.get(eid) if eid else None
+    if inst is not None:
+        return len(inst.compaction.events)
+    if row.get("error"):
+        return 0
+    raise SystemExit(
+        f"row openai-chat sem instância registrada (episode_id={eid!r}, "
+        f"instance_id={row.get('instance_id')!r}, attempt={row.get('attempt')!r}) — "
+        "results.jsonl de outra execução (resume) ou registry vazio; "
+        "recusando gravar compactions=0 silenciosamente"
+    )
+
+
 def to_episodes(results_path: Path, out_dir: Path, model: str) -> Path:
-    """results.jsonl (gauntlet) -> episodes.jsonl (formato score.py)."""
+    """results.jsonl (gauntlet) -> episodes.jsonl (formato score.py).
+
+    Compactações casadas por episode_id (issue #4) — o índice posicional em
+    _INSTANCES quebrava com --attempts>1 e specs mistas.
+    """
     episodes = []
     rows = [json.loads(l) for l in results_path.read_text().splitlines() if l.strip()]
-    for i, r in enumerate(rows):
+    for r in rows:
         usage = r.get("usage") or {}
         tokens = int(usage.get("input_tokens", 0)) + int(usage.get("output_tokens", 0))
         grade = r.get("grade") or {}
         solved = bool(grade.get("resolved"))
-        compactions = len(_INSTANCES[i].compaction.events) if i < len(_INSTANCES) else 0
         episodes.append({
             "bench": "gauntlet",
             "task_id": r["instance_id"],
@@ -180,7 +244,7 @@ def to_episodes(results_path: Path, out_dir: Path, model: str) -> Path:
             "iq": float(r.get("reward", 0.0)),  # reward contínuo (cheating -1 => clamp 0 no score)
             "wall_s": float(r.get("seconds", 0.0)),
             "tokens_total": tokens,
-            "compactions": compactions,
+            "compactions": _compactions(r),
             "finish": "error" if r.get("error") else ("timeout" if r.get("truncated") else "final"),
             "cheat_verdict": r.get("cheat_verdict"),
             "reward_breakdown": r.get("reward_breakdown"),

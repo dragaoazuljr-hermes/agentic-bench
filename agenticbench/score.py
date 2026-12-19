@@ -73,10 +73,13 @@ def load_results(path: str | Path) -> list[dict]:
 
 def score_run(results: list[dict], baseline_model: str = "chrizzn") -> dict:
     """results: lista de dicts com {bench, task_id, model, solved, wall_s, tokens_total,
-    compactions?, iq?}. Baseline define T_ref/K_ref por (bench, task_id)."""
+    compactions?, iq?}. Baseline define T_ref/K_ref por (bench, task_id) resolvido ou
+    não (issue #2): rodou a task, a referência existe mesmo sem solve. O gate de falha
+    (VEL=TOK=0) é por episódio (score_episode) e depende só do estado do próprio modelo
+    avaliado. Se o baseline não rodou a task, refs ausentes -> VEL=TOK=0."""
     refs: dict[tuple[str, str], dict] = {}
     for r in results:
-        if r["model"] == baseline_model and r.get("solved"):
+        if r["model"] == baseline_model:
             refs[(r["bench"], r["task_id"])] = {"wall": r["wall_s"], "tok": r["tokens_total"]}
 
     scores = []
