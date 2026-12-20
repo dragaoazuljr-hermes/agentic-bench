@@ -6,7 +6,9 @@ Por task:
      com tool-calling e compactação pi-style (agenticbench.react)
   3. collect: git add/commit + `git diff --binary <base> HEAD` => model.patch
   4. verificador separado: build da imagem tests/Dockerfile (testes ocultos embutidos)
-     + `bash /tests/test.sh` => /logs/verifier/reward.json (reward binário 0/1)
+     + `bash /tests/test.sh` => /logs/verifier/reward.json (reward binário 0/1).
+     Antes do build, os COPY sources de tests/Dockerfile são validados contra os
+     arquivos que o runner copia para o build context (issue #5 — falha cedo).
   5. cleanup das imagens (disco do guest é escasso)
 
 Modo --oracle: aplica solution/solution.patch em vez de rodar o modelo (valida o
@@ -23,7 +25,6 @@ import argparse
 import json
 import sys
 import tomllib
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -31,29 +32,62 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from agenticbench.compact import CompactionPolicy  # noqa: E402
+from agenticbench.ctx import ctx_limit as _ctx_limit  # noqa: E402
 from agenticbench.react import chat_tools_fn, react_loop, SYSTEM_DEFAULT  # noqa: E402
 
 DEEPSWE_ROOT = Path(__file__).resolve().parents[1] / ".cache/deep-swe"
+
+# Arquivos que o runner copia para o build context do verifier (ver run_task).
+# Qualquer COPY/ADD de tests/Dockerfile fora deste conjunto quebra o build do
+# docker — validado antecipadamente em _validate_verifier_dockerfile (issue #5).
+VERIFIER_CONTEXT_FILES = ("test.sh", "test.patch", "grader.py", "config.json")
+
+
+def _validate_verifier_dockerfile(task_dir: Path) -> None:
+    """Falha cedo se tests/Dockerfile pedir COPY/ADD de arquivo fora do build context.
+
+    O runner só copia VERIFIER_CONTEXT_FILES (+ artifacts/model.patch, adicionado
+    pelo próprio runner após esta validação) para o contexto. Um COPY com outra
+    origem só falha no `docker build` — aqui vira SystemExit com mensagem clara.
+    """
+    dockerfile = task_dir / "tests" / "Dockerfile"
+    try:
+        text = dockerfile.read_text()
+    except OSError as e:
+        raise SystemExit(f"{task_dir.name}: falha ao ler {dockerfile}: {e}")
+    # deriva linhas lógicas: remove comentários/vazias e junta continuações (`\\`)
+    logical: list[str] = []
+    buf = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.endswith("\\"):
+            buf += line[:-1].strip() + " "
+            continue
+        logical.append(buf + line)
+        buf = ""
+    if buf.strip():
+        logical.append(buf.strip())
+    allowed = ", ".join(VERIFIER_CONTEXT_FILES)
+    for line in logical:
+        parts = line.split()
+        if not parts or parts[0].upper() not in ("COPY", "ADD"):
+            continue
+        args = [p for p in parts[1:] if not p.startswith("--")]
+        if len(args) < 2:
+            raise SystemExit(f"{task_dir.name}: COPY/ADD malformado em tests/Dockerfile: {line!r}")
+        for src in args[:-1]:  # último argumento é o destino
+            if src not in VERIFIER_CONTEXT_FILES:
+                raise SystemExit(
+                    f"{task_dir.name}: tests/Dockerfile copia {src!r}, mas o build context do "
+                    f"verifier só contém {allowed} (copiados por run_deepsw.py) — o build "
+                    f"quebraria. Ajuste tests/Dockerfile ou o runner.")
 
 
 def _docker_client():
     import docker
     return docker.from_env()
-
-
-def _ctx_limit(base_url: str) -> int:
-    req = urllib.request.Request(base_url.rstrip("/") + "/models")
-    with urllib.request.urlopen(req, timeout=30) as r:
-        d = json.load(r)
-    m = d["data"][0]
-    for key in ("max_model_len", "n_ctx"):
-        v = m.get(key)
-        if isinstance(v, int):
-            return v
-    meta = m.get("metadata") or {}
-    if isinstance(meta.get("n_ctx"), int):
-        return meta["n_ctx"]
-    raise SystemExit(f"não achei limite de contexto em /v1/models: {m}")
 
 
 def _exec(container, cmd: str, workdir: str = "/app", timeout: int = 300) -> tuple[int, str]:
@@ -178,7 +212,7 @@ def run_task(client, task: dict, model: str, base_url: str, extra_params: dict,
         vtag = f"ab-deepsw-verifier-{task_id}"
         with _tempfile.TemporaryDirectory() as td:
             tdp = _Path2(td)
-            for _f in ("test.sh", "test.patch", "grader.py", "config.json"):
+            for _f in VERIFIER_CONTEXT_FILES:
                 _shutil.copy2(task_dir / "tests" / _f, tdp / _f)
             (tdp / "artifacts").mkdir()
             (tdp / "artifacts" / "model.patch").write_text(patch)
@@ -269,6 +303,7 @@ def main() -> None:
         td = DEEPSWE_ROOT / "tasks" / tid
         if not (td / "task.toml").exists():
             raise SystemExit(f"task não encontrada: {td}")
+        _validate_verifier_dockerfile(td)  # issue #5: falha cedo, antes de pull/build
         tasks.append(_load_task(td))
     print(f"seleção: {len(tasks)} tasks — "
           f"{[(t['task_id'], t['language']) for t in tasks]}")
@@ -279,7 +314,7 @@ def main() -> None:
         datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    ctx_limit = _ctx_limit(base_url) if base_url and not args.oracle else 0
+    ctx_limit = _ctx_limit(base_url, mc.get("model") or None) if base_url and not args.oracle else 0
     if ctx_limit:
         print(f"ctx_limit lido de {base_url}: {ctx_limit}")
     client = _docker_client()

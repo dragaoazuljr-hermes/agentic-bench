@@ -21,7 +21,6 @@ import json
 import os
 import sys
 import time
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -29,6 +28,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from agenticbench.compact import CompactionPolicy  # noqa: E402
+from agenticbench.ctx import ctx_limit as _ctx_limit  # noqa: E402
 from agenticbench.react import chat_tools_fn, react_loop, BASH_TOOL  # noqa: E402
 
 GAUNTLET_SRC = Path(os.environ.get("GAUNTLET_SRC", "/work/.cache/gauntlet-bench/src"))
@@ -160,21 +160,6 @@ def _factory(base_url: str, model: str, ctx_limit: int, extra_params: dict | Non
     return make
 
 
-def _ctx_limit(base_url: str) -> int:
-    req = urllib.request.Request(base_url.rstrip("/") + "/models")
-    with urllib.request.urlopen(req, timeout=30) as r:
-        d = json.load(r)
-    m = d["data"][0]
-    for key in ("max_model_len", "n_ctx"):
-        v = m.get(key)
-        if isinstance(v, int):
-            return v
-    meta = m.get("metadata") or {}
-    if isinstance(meta.get("n_ctx"), int):
-        return meta["n_ctx"]
-    raise SystemExit(f"não achei limite de contexto em /v1/models: {m}")
-
-
 def _read_tasks(tasks_jsonl: Path, pinned: list[str]) -> list:
     """HarnessTask quando a fonte do gauntlet está disponível; senão só valida os ids."""
     if HarnessTask is None:
@@ -291,7 +276,7 @@ def main() -> None:
         raise SystemExit(f"gauntlet indisponível ({_gauntlet_import_error!r}) — rode com o "
                          "mount de .cache/gauntlet-bench (alvo docker-gauntlet do Makefile)")
 
-    ctx_limit = _ctx_limit(base_url) if "openai-chat" in args.policies.split(",") else 0
+    ctx_limit = _ctx_limit(base_url, mc.get("model") or None) if "openai-chat" in args.policies.split(",") else 0
     if ctx_limit:
         print(f"ctx_limit lido de {base_url}: {ctx_limit}")
 
