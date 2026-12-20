@@ -276,7 +276,8 @@ def main() -> None:
         raise SystemExit(f"gauntlet indisponível ({_gauntlet_import_error!r}) — rode com o "
                          "mount de .cache/gauntlet-bench (alvo docker-gauntlet do Makefile)")
 
-    ctx_limit = _ctx_limit(base_url, mc.get("model") or None) if "openai-chat" in args.policies.split(",") else 0
+    ctx_limit = _ctx_limit(base_url, mc.get("model") or None,
+                           fallback=mc.get("ctx_limit")) if "openai-chat" in args.policies.split(",") else 0
     if ctx_limit:
         print(f"ctx_limit lido de {base_url}: {ctx_limit}")
 

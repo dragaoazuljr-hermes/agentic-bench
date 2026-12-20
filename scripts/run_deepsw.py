@@ -314,7 +314,8 @@ def main() -> None:
         datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    ctx_limit = _ctx_limit(base_url, mc.get("model") or None) if base_url and not args.oracle else 0
+    ctx_limit = _ctx_limit(base_url, mc.get("model") or None,
+                           fallback=mc.get("ctx_limit")) if base_url and not args.oracle else 0
     if ctx_limit:
         print(f"ctx_limit lido de {base_url}: {ctx_limit}")
     client = _docker_client()
