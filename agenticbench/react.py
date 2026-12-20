@@ -97,8 +97,13 @@ def react_loop(
     tokens_prompt = tokens_completion = 0
     last_prompt_tokens = 0
     no_tool_streak = 0
+    # tools_used conta TURNOS em que o modelo emitiu tool_calls — não o número de
+    # chamadas individuais (um turno com N tool_calls incrementa uma única vez).
+    # É este contador que decide submit ("já usou ferramenta") vs nudge de formato
+    # quando o modelo responde sem tool_calls. Comportamento inalterado.
     tools_used = 0
     finish = "max_steps"
+    step = 0  # guard p/ max_steps=0: o loop não executa; retorna steps=0 (sem NameError)
     for step in range(1, max_steps + 1):
         if deadline_s is not None and time.time() - t0 > deadline_s:
             finish = "timeout"

@@ -65,6 +65,17 @@ class TestReactLoop(unittest.TestCase):
         self.assertEqual(res["finish"], "max_steps")
         self.assertEqual(chat.calls, 3)
 
+    def test_max_steps_zero(self):
+        # max_steps=0: loop não executa — sem NameError em `step`; finish=max_steps, steps=0
+        chat = _FakeChat(["tool"])
+        res = react_loop(chat, "m", "sys", "do it", lambda c: ("", False),
+                         self._compaction(), max_steps=0)
+        self.assertEqual(res["finish"], "max_steps")
+        self.assertEqual(res["steps"], 0)
+        self.assertEqual(chat.calls, 0)
+        self.assertEqual(res["tokens_prompt"], 0)
+        self.assertEqual(res["tokens_completion"], 0)
+
     def test_error(self):
         chat = _FakeChat(["error"])
         res = react_loop(chat, "m", "sys", "do it", lambda c: ("", False),

@@ -25,12 +25,13 @@ score_task = 0.50·IQ + 0.30·VEL + 0.20·TOK
 ```
 agenticbench/
   compact.py      # regra de compactação pi-style (reserve 32k, sumarização + fallback)
-  agent.py        # ReActAgent bash-only com compactação plugável (transporte injetável)
+  react.py        # loop ReAct de produção (tool-calling nativo) + transporte OpenAI-compatible
+  ctx.py          # leitura do limite de contexto de endpoints OpenAI-compatible (/v1/models)
   telemetry.py    # Episode + episodes.jsonl
   score.py        # 3 pilares, normalização contra baseline, gate de falha, report.md
 scripts/
   run_gauntlet_policy.py # policy OpenAI-compatible para o gauntlet
-  run_deepsw.sh          # wrapper DeepSWE/Pier
+  run_deepsw.py          # runner DeepSWE (Harbor: agente docker + verifier separado)
   smoke_chrizzn.py       # smoke ao vivo (básico + compactação) contra chrizzn
 config/models.yaml       # endpoints + ctx (lido do endpoint em runtime) + pesos
 docs/DESIGN.md           # design completo

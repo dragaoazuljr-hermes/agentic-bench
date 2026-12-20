@@ -1,16 +1,23 @@
 # Modelos avaliados. ctx_limit é SEMPRE lido do endpoint (/v1/models) em runtime;
 # o valor aqui é só documentação/fallback. O bench avalia cada modelo no contexto
 # que o serving real sustenta (chrizzn 256k, Muse 1M).
+#
+# HOST DE CADA base_url — endpoint errado = modelo errado (ou recusa de conexão):
+#   chrizzn → CT 105 (a.k.a. ollama2), vLLM chrizzn-qwen4 em :5000. O 127.0.0.1
+#            abaixo só vale rodando DENTRO do CT 105; de outro host use
+#            http://192.168.0.100:5000/v1 (IP LAN do CT 105).
+#   muse    → ollama3 (VM 101), llama.cpp TP2 V100 em :5000 = 192.168.0.14;
+#            127.0.0.1 aqui apontaria para o host errado.
 models:
   chrizzn:
-    base_url: http://127.0.0.1:5000/v1   # no CT 105 (ollama2); ajustar por host de run
+    base_url: http://127.0.0.1:5000/v1   # CT 105 (chrizzn vLLM) — válido só dentro do CT 105; fora dele: http://192.168.0.100:5000/v1
     model: qwen4-35b-a3b
     api_key: EMPTY
     ctx_limit: 262144
     request_params: {}                    # stack vLLM: sem effort
     role: baseline                        # define T_ref/K_ref por task
   muse:
-    base_url: http://192.168.0.14:5000/v1
+    base_url: http://192.168.0.14:5000/v1   # ollama3 (Muse llama.cpp TP2 V100) — não é 127.0.0.1: rodar em outro host exige este IP
     model: /models/Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf
     api_key: EMPTY
     ctx_limit: 1048576
